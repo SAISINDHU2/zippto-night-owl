@@ -24,7 +24,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src import PROCESSED_DIR, RESULTS_DIR, SQL_PATH  # noqa: E402
+from src import RESULTS_DIR, SQL_PATH  # noqa: E402
 from src.analysis import parse_sql_queries  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -298,53 +298,33 @@ def style_fig(fig: go.Figure, height: int = 380, title: str | None = None, showl
 
 
 # ---------------------------------------------------------------------------
-# Cached Data Loader (reads CSVs strictly ONCE per session)
+# Cached Data Loader (reads ONLY public aggregated outputs in outputs/results/)
+# Zero dependency on raw or customer-level CSVs — fully Streamlit Cloud ready!
 # ---------------------------------------------------------------------------
-@st.cache_data(show_spinner="Loading verified dataset & SQL results...")
+@st.cache_data(show_spinner="Loading verified aggregated analytics...")
 def load_all_data() -> dict:
     with open(RESULTS_DIR / "analysis_summary.json", "r", encoding="utf-8") as f:
         summary = json.load(f)
 
-    orders = pd.read_csv(
-        PROCESSED_DIR / "orders_clean.csv",
-        usecols=[
-            "order_id", "customer_id", "store_id", "city", "order_date_ist",
-            "order_hour_ist", "week_number", "is_since_launch", "is_night",
-            "daypart", "gmv", "discount", "delivery_fee", "refund_amount",
-            "is_refunded", "is_on_time", "rider_cost", "packaging_cost",
-            "net_revenue", "cm_before_store_cost", "promo_code_clean",
-            "delivered_minutes", "promised_minutes",
-        ],
-        dtype={
-            "city": "category",
-            "store_id": "category",
-            "daypart": "category",
-            "promo_code_clean": "category",
-            "order_hour_ist": "int8",
-            "week_number": "int8",
-            "is_since_launch": "int8",
-            "is_night": "int8",
-            "is_refunded": "int8",
-            "is_on_time": "int8",
-        },
-    )
-    orders["order_date_dt"] = pd.to_datetime(orders["order_date_ist"])
+    # Cloud-safe daily x city x daypart aggregate (lossless City/Date/Daypart filtering, zero PII)
+    daily_orders = pd.read_csv(RESULTS_DIR / "daily_city_daypart.csv")
+    daily_orders["order_date_dt"] = pd.to_datetime(daily_orders["order_date_ist"])
+    daily_orders["city"] = daily_orders["city"].astype("category")
+    daily_orders["daypart"] = daily_orders["daypart"].astype("category")
 
-    store_nights = pd.read_csv(PROCESSED_DIR / "store_nights_calendar.csv")
-    store_nights["night_date_dt"] = pd.to_datetime(store_nights["night_date_ist"])
+    # Cloud-safe daily x city store-night calendar (represents ALL 896 store-nights incl. zero-order nights)
+    daily_store_nights = pd.read_csv(RESULTS_DIR / "daily_store_nights.csv")
+    daily_store_nights["night_date_dt"] = pd.to_datetime(daily_store_nights["night_date_ist"])
 
     sql_queries = parse_sql_queries(SQL_PATH)
-    exp_map = pd.read_csv(ROOT_DIR / "data" / "experiment_assignment.csv")[["customer_id", "experiment_group"]]
-    cust_city = pd.read_csv(ROOT_DIR / "data" / "customers.csv")[["customer_id", "city"]]
-    exp_city = exp_map.merge(cust_city, on="customer_id")
 
     return {
         "summary": summary,
-        "orders": orders,
-        "store_nights": store_nights,
+        "daily_orders": daily_orders,
+        "daily_store_nights": daily_store_nights,
         "sql_queries": sql_queries,
-        "exp_map": exp_map,
-        "exp_city": exp_city,
+        "city_hour_daypart": pd.read_csv(RESULTS_DIR / "city_hour_daypart.csv"),
+        "hypothetical_fee": pd.read_csv(RESULTS_DIR / "hypothetical_fee_scenario_by_city.csv"),
         "q2_city": pd.read_csv(RESULTS_DIR / "q2_net_gmv_by_city.csv"),
         "q4_aov": pd.read_csv(RESULTS_DIR / "q4_aov_day_vs_night.csv"),
         "q5_ontime": pd.read_csv(RESULTS_DIR / "q5_ontime_day_vs_night.csv"),
@@ -369,25 +349,25 @@ def load_all_data() -> dict:
 
 
 def apply_filters(
-    orders: pd.DataFrame,
-    store_nights: pd.DataFrame,
+    daily_orders: pd.DataFrame,
+    daily_store_nights: pd.DataFrame,
     cities: list[str],
     date_range: tuple,
     daypart: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     d_start, d_end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
-    ord_f = orders[
-        orders["city"].isin(cities)
-        & (orders["order_date_dt"] >= d_start)
-        & (orders["order_date_dt"] <= d_end)
+    ord_f = daily_orders[
+        daily_orders["city"].isin(cities)
+        & (daily_orders["order_date_dt"] >= d_start)
+        & (daily_orders["order_date_dt"] <= d_end)
     ]
     if daypart != "All":
         ord_f = ord_f[ord_f["daypart"] == daypart]
 
-    sn_f = store_nights[
-        store_nights["city"].isin(cities)
-        & (store_nights["night_date_dt"] >= d_start)
-        & (store_nights["night_date_dt"] <= d_end)
+    sn_f = daily_store_nights[
+        daily_store_nights["city"].isin(cities)
+        & (daily_store_nights["night_date_dt"] >= d_start)
+        & (daily_store_nights["night_date_dt"] <= d_end)
     ]
     return ord_f, sn_f
 
@@ -403,8 +383,8 @@ data = load_all_data()
 summary = data["summary"]
 h = summary["headline"]
 audit = summary["audit"]
-all_orders = data["orders"]
-all_sn = data["store_nights"]
+all_orders = data["daily_orders"]
+all_sn = data["daily_store_nights"]
 
 # Sidebar navigation
 st.sidebar.markdown("### ZIPPTO NIGHT OWL")
@@ -486,15 +466,16 @@ st.markdown(
 
 
 def _filtered_scope_caption() -> None:
+    filtered_orders = int(ord_f["orders"].sum())
     if is_official_filter:
         st.caption(
             f"Showing official post-launch figures (`2026-09-28` to `2026-11-22 IST`, all 4 cities, all dayparts). "
-            f"Filtered sample: **{len(ord_f):,}** delivered orders."
+            f"Filtered sample: **{filtered_orders:,}** delivered orders (powered by public non-PII aggregates)."
         )
     else:
         st.caption(
             f"Active filter: **{', '.join(selected_cities)}** | **{date_range[0]} to {date_range[1]}** | **{daypart_choice}** "
-            f"(**{len(ord_f):,}** delivered orders). Official 12-question totals remain locked to the post-launch benchmark."
+            f"(**{filtered_orders:,}** delivered orders). Official 12-question totals remain locked to the post-launch benchmark."
         )
 
 
@@ -594,19 +575,22 @@ def build_q12_cards() -> list[dict]:
 if page == "Executive Overview":
     _filtered_scope_caption()
 
-    # Dynamic filtered metrics
-    tot_orders = len(ord_f)
+    # Dynamic filtered metrics (computed exactly from aggregated daily x city x daypart table)
+    tot_orders = int(ord_f["orders"].sum())
     tot_gmv = float(ord_f["gmv"].sum())
     tot_refunds = float(ord_f["refund_amount"].sum())
     net_gmv = tot_gmv - tot_refunds
     sc_tot = _store_cost_for_filter(daypart_choice, sn_f)
+    sn_cnt_filt = int(sn_f["store_nights"].sum()) if daypart_choice in ("All", "Night") else 0
     overall_cm = float(ord_f["cm_before_store_cost"].sum()) - sc_tot
 
     n_df = ord_f[ord_f["is_night"] == 1]
     d_df = ord_f[ord_f["is_night"] == 0]
-    night_share = (100.0 * len(n_df) / tot_orders) if tot_orders > 0 else 0.0
-    night_cm_ord = ((n_df["cm_before_store_cost"].sum() - sn_f["store_night_cost"].sum()) / len(n_df)) if len(n_df) > 0 else np.nan
-    day_cm_ord = (d_df["cm_before_store_cost"].sum() / len(d_df)) if len(d_df) > 0 else np.nan
+    n_orders = int(n_df["orders"].sum())
+    d_orders = int(d_df["orders"].sum())
+    night_share = (100.0 * n_orders / tot_orders) if tot_orders > 0 else 0.0
+    night_cm_ord = ((n_df["cm_before_store_cost"].sum() - sn_f["store_night_cost"].sum()) / n_orders) if n_orders > 0 else np.nan
+    day_cm_ord = (d_df["cm_before_store_cost"].sum() / d_orders) if d_orders > 0 else np.nan
 
     # Row 1 KPI cards (4)
     r1 = st.columns(4)
@@ -620,7 +604,7 @@ if page == "Executive Overview":
         render_kpi(
             "Overall Contribution Margin",
             fmt_inr_compact(overall_cm),
-            f"Incl. store cost: {fmt_inr_compact(sc_tot)}",
+            f"Incl. {sn_cnt_filt:,} store-nights ({fmt_inr_compact(sc_tot)})",
             "teal" if overall_cm >= 0 else "loss",
             "gain-text" if overall_cm >= 0 else "loss-text",
         )
@@ -629,7 +613,7 @@ if page == "Executive Overview":
     # Row 2 KPI cards (3)
     r2 = st.columns(3)
     with r2[0]:
-        render_kpi("Night Order Share", f"{night_share:.2f}%", f"{len(n_df):,} night orders (00:00–04:00 IST)", "cyan")
+        render_kpi("Night Order Share", f"{night_share:.2f}%", f"{n_orders:,} night orders (00:00–04:00 IST)", "cyan")
     with r2[1]:
         n_txt = fmt_inr(night_cm_ord) if np.isfinite(night_cm_ord) else "N/A"
         render_kpi(
@@ -640,7 +624,7 @@ if page == "Executive Overview":
         )
     with r2[2]:
         d_txt = fmt_inr(day_cm_ord) if np.isfinite(day_cm_ord) else "N/A"
-        render_kpi("Day CM per Order", d_txt, f"{len(d_df):,} day orders (04:00–24:00 IST)", "teal", "gain-text")
+        render_kpi("Day CM per Order", d_txt, f"{d_orders:,} day orders (04:00–24:00 IST)", "teal", "gain-text")
 
     # Prominent Verdict Banner
     st.markdown(
@@ -662,8 +646,8 @@ if page == "Executive Overview":
     c_left, c_mid, c_right = st.columns([1.15, 1.40, 1.0])
     with c_left:
         cm_vals = [
-            float(d_df["cm_before_store_cost"].sum() / len(d_df)) if len(d_df) > 0 else 0.0,
-            float((n_df["cm_before_store_cost"].sum() - sn_f["store_night_cost"].sum()) / len(n_df)) if len(n_df) > 0 else 0.0,
+            float(d_df["cm_before_store_cost"].sum() / d_orders) if d_orders > 0 else 0.0,
+            float((n_df["cm_before_store_cost"].sum() - sn_f["store_night_cost"].sum()) / n_orders) if n_orders > 0 else 0.0,
         ]
         fig_cm = go.Figure(go.Bar(
             x=["Day", "Night"], y=cm_vals,
@@ -722,7 +706,7 @@ if page == "Executive Overview":
     with c_right:
         fig_dn = go.Figure(go.Pie(
             labels=["Day Orders", "Night Orders"],
-            values=[len(d_df), len(n_df)],
+            values=[d_orders, n_orders],
             hole=0.62,
             marker_colors=[PALETTE["teal"], PALETTE["purple"]],
             textinfo="percent",
@@ -737,7 +721,7 @@ if page == "Executive Overview":
     # Revenue & Order Trend over Time
     wk = (
         ord_f.groupby(["week_number", "daypart"], observed=True, as_index=False)
-        .agg(orders=("order_id", "count"), net_gmv=("gmv", "sum"))
+        .agg(orders=("orders", "sum"), net_gmv=("gmv", "sum"))
         .sort_values("week_number")
     )
     wk_tot = wk.groupby("week_number", as_index=False).agg(total_gmv=("net_gmv", "sum"))
@@ -816,17 +800,18 @@ elif page == "Night vs Day Analysis":
     dp_agg = (
         base_f.groupby("daypart", observed=True, as_index=False)
         .agg(
-            orders=("order_id", "count"),
-            avg_gmv=("gmv", "mean"),
-            on_time_pct=("is_on_time", lambda s: 100.0 * s.mean()),
+            orders=("orders", "sum"),
             gross_gmv=("gmv", "sum"),
             refunded_gmv=("refund_amount", "sum"),
+            on_time_orders=("on_time_orders", "sum"),
             net_revenue=("net_revenue", "sum"),
             rider_cost=("rider_cost", "sum"),
             packaging_cost=("packaging_cost", "sum"),
             cm_before_store=("cm_before_store_cost", "sum"),
         )
     )
+    dp_agg["avg_gmv"] = dp_agg["gross_gmv"] / dp_agg["orders"]
+    dp_agg["on_time_pct"] = 100.0 * dp_agg["on_time_orders"] / dp_agg["orders"]
     dp_agg["refund_rate_pct"] = 100.0 * dp_agg["refunded_gmv"] / dp_agg["gross_gmv"]
     sn_tot = float(sn_f2["store_night_cost"].sum())
     dp_agg["night_store_cost"] = dp_agg["daypart"].astype(str).apply(lambda d: sn_tot if d == "Night" else 0.0)
@@ -877,24 +862,35 @@ elif page == "Night vs Day Analysis":
     st.plotly_chart(fig_cmp, use_container_width=True)
     insight("Night delivers faster against its SLA (15 min vs 10 min), but suffers smaller baskets (−17.4%) and 50% higher refund rates.")
 
-    # Hourly Order Distribution & Hourly Contribution Margin (00:00–23:00 IST)
+    # Hourly Order Distribution & Hourly Contribution Margin (00:00–23:00 IST, post-launch city aggregate)
+    chd = data["city_hour_daypart"]
+    chd_f = chd[chd["city"].isin(selected_cities)]
     hr_df = (
-        base_f.groupby(["order_hour_ist", "daypart"], observed=True, as_index=False)
+        chd_f.groupby(["order_hour_ist", "daypart"], as_index=False)
         .agg(
-            orders=("order_id", "count"),
-            rider_cost=("rider_cost", "mean"),
+            orders=("orders", "sum"),
+            total_rider_cost=("rider_cost", "sum"),
             cm_before_store=("cm_before_store_cost", "sum"),
         )
         .sort_values("order_hour_ist")
     )
+    hr_df["rider_cost"] = hr_df["total_rider_cost"] / hr_df["orders"]
+    sn_city_post_launch = float(
+        all_sn[all_sn["city"].isin(selected_cities)]["store_night_cost"].sum()
+    )
     n_tot_hr = int(hr_df.loc[hr_df["daypart"] == "Night", "orders"].sum())
     hr_df["alloc_store_cost"] = np.where(
         (hr_df["daypart"] == "Night") & (n_tot_hr > 0),
-        sn_tot * (hr_df["orders"] / max(n_tot_hr, 1)),
+        sn_city_post_launch * (hr_df["orders"] / max(n_tot_hr, 1)),
         0.0,
     )
     hr_df["total_cm"] = hr_df["cm_before_store"] - hr_df["alloc_store_cost"]
     hr_df["cm_per_order"] = hr_df["total_cm"] / hr_df["orders"]
+    if date_range[0] != default_start or date_range[1] != max_dt:
+        st.caption(
+            "Note: Hourly distribution below reflects **post-launch (28 Sep – 22 Nov 2026)** totals for the selected cities "
+            "(published public mode uses aggregated city × hour tables to protect customer-level records)."
+        )
 
     c1, c2 = st.columns(2)
     with c1:
@@ -1085,42 +1081,33 @@ elif page == "City Performance":
         st.plotly_chart(fig_nc, use_container_width=True)
         insight("Hyderabad (−₹52.14/order) and Gurugram (−₹50.65/order) lose the most per night order due to ~23 orders/store-night.")
 
-    # Hypothetical ₹25 Delivery-Fee Scenario (computed dynamically, clearly labeled)
+    # Hypothetical ₹25 Delivery-Fee Scenario (loaded from verified pre-computed public aggregate)
     st.markdown('<div class="section-title">HYPOTHETICAL SCENARIO — Restoring ₹25 Delivery Fee on All Night Orders</div>', unsafe_allow_html=True)
     st.caption(
         "**Hypothetical — NOT actual headline results.** Shows both (a) **Current volume held constant** (optimistic upper bound) "
         "and (b) **Volume adjusted to Control order rate** (realistic check accounting for losing the +14.85% free-delivery lift). "
-        "Calculated directly from `orders_clean.csv` & `experiment_assignment.csv`."
+        "Loaded from verified non-PII aggregate `outputs/results/hypothetical_fee_scenario_by_city.csv`."
     )
-    n_city_df = all_orders[(all_orders["is_since_launch"] == 1) & (all_orders["is_night"] == 1) & (all_orders["city"].isin(selected_cities))].copy()
-    n_city_df["cm_pre_25"] = 0.22 * (n_city_df["gmv"] - n_city_df["discount"]) + 25.0 - n_city_df["rider_cost"] - 7.0
-    exp_map = data["exp_map"]
-    exp_city = data["exp_city"]
-    n_exp_c = n_city_df.merge(exp_map, on="customer_id", how="left")
-    hyp_rows = []
-    for city in sorted(selected_cities):
-        sub_h = n_city_df[n_city_df["city"] == city]
-        city_sc = float(all_sn[all_sn["city"] == city]["store_night_cost"].sum())
-        sn_cnt = int(len(all_sn[all_sn["city"] == city]))
-        tot_const = float(sub_h["cm_pre_25"].sum() - city_sc)
-        # Volume-adjusted control rate
-        c_ctrl_ord = n_exp_c[(n_exp_c["city"] == city) & (n_exp_c["experiment_group"] == "control")]
-        c_tot_u = int((exp_city["city"] == city).sum())
-        c_ctrl_u = int(((exp_city["city"] == city) & (exp_city["experiment_group"] == "control")).sum())
-        c_exp_vol = (len(c_ctrl_ord) / c_ctrl_u) * c_tot_u
-        c_exp_sn = c_exp_vol / sn_cnt
-        c_ctrl_pre = float(c_ctrl_ord["cm_before_store_cost"].mean())
-        tot_adj = c_exp_vol * c_ctrl_pre - city_sc
-        hyp_rows.append({
-            "City": city,
-            "Actual Ord / Store-Night": round(len(sub_h) / sn_cnt, 2),
-            "Hyp. ₹25 CM (Const. Vol., ₹)": round(tot_const, 0),
-            "Viable (Const. Vol.)": "Yes" if tot_const > 0 else "No",
-            "Control-Rate Ord / Store-Night": round(c_exp_sn, 2),
-            "Hyp. ₹25 CM (Vol.-Adj., ₹)": round(tot_adj, 0),
-            "Viable (Vol.-Adj.)": "Yes" if tot_adj > 0 else "No (borderline)" if tot_adj > -15000 else "No",
-        })
-    st.dataframe(pd.DataFrame(hyp_rows), use_container_width=True, hide_index=True)
+    hyp_f = data["hypothetical_fee"]
+    hyp_f = hyp_f[hyp_f["city"].isin(selected_cities)].copy()
+    hyp_display = hyp_f[[
+        "city",
+        "actual_orders_per_store_night",
+        "hyp_25_cm_const_vol",
+        "viable_const_vol",
+        "ctrl_rate_orders_per_store_night",
+        "hyp_25_cm_vol_adj",
+        "viable_vol_adj",
+    ]].rename(columns={
+        "city": "City",
+        "actual_orders_per_store_night": "Actual Ord / Store-Night",
+        "hyp_25_cm_const_vol": "Hyp. ₹25 CM (Const. Vol., ₹)",
+        "viable_const_vol": "Viable (Const. Vol.)",
+        "ctrl_rate_orders_per_store_night": "Control-Rate Ord / Store-Night",
+        "hyp_25_cm_vol_adj": "Hyp. ₹25 CM (Vol.-Adj., ₹)",
+        "viable_vol_adj": "Viable (Vol.-Adj.)",
+    })
+    st.dataframe(hyp_display, use_container_width=True, hide_index=True)
     insight("Even at ₹25 delivery fee, only Bengaluru (+₹75.4K) stays firmly profitable after adjusting for lower demand; Mumbai sits right around break-even (−₹6.1K), while Gurugram & Hyderabad remain deep loss-makers with 4 night stores each.")
 
     # City Performance Heatmap (Night Metrics)

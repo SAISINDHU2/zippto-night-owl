@@ -189,10 +189,12 @@ def test_dashboard_data_contract():
         RESULTS_DIR / "city_daypart_summary.csv",
         RESULTS_DIR / "customer_segments.csv",
         RESULTS_DIR / "city_normalization_map.csv",
+        RESULTS_DIR / "daily_city_daypart.csv",
+        RESULTS_DIR / "daily_store_nights.csv",
+        RESULTS_DIR / "city_hour_daypart.csv",
+        RESULTS_DIR / "hypothetical_fee_scenario_by_city.csv",
         RESULTS_DIR / "sql_python_parity.csv",
         RESULTS_DIR / "final_answers_q1_q12.csv",
-        PROCESSED_DIR / "orders_clean.csv",
-        PROCESSED_DIR / "store_nights_calendar.csv",
     ]
     for p in required:
         assert p.exists() and p.stat().st_size > 0, f"Missing dashboard artifact: {p}"
@@ -206,3 +208,32 @@ def test_dashboard_data_contract():
     app_path = ROOT_DIR / "dashboard" / "app.py"
     source = app_path.read_text(encoding="utf-8")
     compile(source, str(app_path), "exec")
+
+
+def test_dashboard_cloud_mode_uses_public_aggregates_only():
+    """Ensure dashboard never opens gitignored raw/customer-level CSVs on Streamlit Cloud."""
+    app_source = (ROOT_DIR / "dashboard" / "app.py").read_text(encoding="utf-8")
+    for forbidden in (
+        "orders_clean.csv",
+        "store_nights_calendar.csv",
+        "customers.csv",
+        "experiment_assignment.csv",
+        "PROCESSED_DIR",
+    ):
+        assert forbidden not in app_source, f"Dashboard still references excluded path: {forbidden}"
+
+    # Verify zero PII columns & exact aggregated totals in cloud CSVs
+    daily = pd.read_csv(RESULTS_DIR / "daily_city_daypart.csv")
+    dsn = pd.read_csv(RESULTS_DIR / "daily_store_nights.csv")
+    chd = pd.read_csv(RESULTS_DIR / "city_hour_daypart.csv")
+    hyp = pd.read_csv(RESULTS_DIR / "hypothetical_fee_scenario_by_city.csv")
+    for df in (daily, dsn, chd, hyp):
+        for pii_col in ("customer_id", "order_id", "rider_id"):
+            assert pii_col not in df.columns, f"Unexpected PII column {pii_col}"
+
+    assert int(daily["orders"].sum()) == 316981
+    assert int(daily.loc[daily["is_since_launch"] == 1, "orders"].sum()) == 173726
+    assert int(dsn["store_nights"].sum()) == 896
+    assert np.isclose(dsn["store_night_cost"].sum(), 896 * 2300.0, atol=1e-6)
+    assert int(chd["orders"].sum()) == 173726
+    assert len(hyp) == 4

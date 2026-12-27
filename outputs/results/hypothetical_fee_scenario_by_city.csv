@@ -1,0 +1,5 @@
+city,actual_orders,store_nights,store_night_cost,actual_orders_per_store_night,hyp_25_cm_pre_per_order,hyp_25_cm_const_vol,viable_const_vol,ctrl_rate_orders_per_store_night,ctrl_cm_pre_per_order,hyp_25_cm_vol_adj,viable_vol_adj
+Bengaluru,10070,224,515200.0,44.96,62.65,115659.28,Yes,42.64,61.83,75430.2,Yes
+Gurugram,5239,224,515200.0,23.39,61.3,-194029.95,No,21.1,61.08,-226502.28,No
+Hyderabad,5061,224,515200.0,22.59,62.77,-197521.17,No,21.47,63.28,-210871.1,No
+Mumbai,8973,224,515200.0,40.06,61.68,38228.42,Yes,36.7,61.93,-6085.75,No (borderline)

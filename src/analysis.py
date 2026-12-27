@@ -521,6 +521,98 @@ def run_full_analysis(save_outputs: bool = True) -> Dict[str, Any]:
     raw_city_vc["was_non_canonical"] = (raw_city_vc["raw_spelling"] != raw_city_vc["canonical_city"]).astype(int)
     city_norm_map = raw_city_vc.sort_values(["canonical_city", "raw_rows"], ascending=[True, False]).reset_index(drop=True)
 
+    # --- Cloud-safe aggregated tables (zero customer/order PII) ---
+    # 1. Daily x City x Daypart metrics (enables exact City + Date + Daypart filtering on Streamlit Cloud)
+    daily_city_daypart = (
+        orders_clean.groupby(["order_date_ist", "week_number", "city", "daypart", "is_night", "is_since_launch"], as_index=False)
+        .agg(
+            orders=("order_id", "count"),
+            gmv=("gmv", "sum"),
+            discount=("discount", "sum"),
+            delivery_fee=("delivery_fee", "sum"),
+            refund_amount=("refund_amount", "sum"),
+            on_time_orders=("is_on_time", "sum"),
+            rider_cost=("rider_cost", "sum"),
+            packaging_cost=("packaging_cost", "sum"),
+            net_revenue=("net_revenue", "sum"),
+            cm_before_store_cost=("cm_before_store_cost", "sum"),
+        )
+        .sort_values(["order_date_ist", "city", "daypart"])
+        .reset_index(drop=True)
+    )
+
+    # 2. Daily x City store-nights (represents ALL 896 store-nights incl. zero-order nights)
+    daily_store_nights = (
+        store_nights_calendar.groupby(["night_date_ist", "city"], as_index=False)
+        .agg(
+            store_nights=("store_id", "count"),
+            zero_order_store_nights=("is_zero_order", "sum"),
+            store_night_cost=("store_night_cost", "sum"),
+            night_orders=("night_orders", "sum"),
+        )
+        .sort_values(["night_date_ist", "city"])
+        .reset_index(drop=True)
+    )
+    assert int(daily_store_nights["store_nights"].sum()) == total_store_nights
+    assert np.isclose(daily_store_nights["store_night_cost"].sum(), total_night_store_cost)
+
+    # 3. City x Hour x Daypart (post-launch, powers city-filtered hourly charts on Page 2)
+    city_hour_daypart = (
+        since_launch.groupby(["city", "order_hour_ist", "daypart"], as_index=False)
+        .agg(
+            orders=("order_id", "count"),
+            gmv=("gmv", "sum"),
+            rider_cost=("rider_cost", "sum"),
+            packaging_cost=("packaging_cost", "sum"),
+            net_revenue=("net_revenue", "sum"),
+            cm_before_store_cost=("cm_before_store_cost", "sum"),
+            on_time_orders=("is_on_time", "sum"),
+        )
+        .sort_values(["city", "order_hour_ist"])
+        .reset_index(drop=True)
+    )
+
+    # 4. Hypothetical ₹25 delivery-fee scenario by city (constant volume + volume-adjusted control rate)
+    exp_city_df = experiment_assignment[["customer_id", "experiment_group"]].merge(
+        raw["customers"][["customer_id", "city"]], on="customer_id", how="inner"
+    )
+    night_hyp_df = night_with_exp.copy()
+    night_hyp_df["cm_pre_25"] = (
+        gm_rate * (night_hyp_df["gmv"] - night_hyp_df["discount"]) + 25.0
+        - night_hyp_df["rider_cost"] - float(cost_sheet["packaging_cost_per_order"])
+    )
+    hyp_rows = []
+    for city_name in sorted(night_hyp_df["city"].unique().tolist()):
+        sub_h = night_hyp_df[night_hyp_df["city"] == city_name]
+        c_sn = store_nights_calendar[store_nights_calendar["city"] == city_name]
+        sn_cnt = int(len(c_sn))
+        city_sc = float(c_sn["store_night_cost"].sum())
+        tot_const = float(sub_h["cm_pre_25"].sum() - city_sc)
+
+        c_ctrl_ord = sub_h[sub_h["experiment_group"] == "control"]
+        c_tot_u = int((exp_city_df["city"] == city_name).sum())
+        c_ctrl_u = int(((exp_city_df["city"] == city_name) & (exp_city_df["experiment_group"] == "control")).sum())
+        c_exp_vol = (len(c_ctrl_ord) / c_ctrl_u) * c_tot_u
+        c_exp_sn = c_exp_vol / sn_cnt
+        c_ctrl_pre = float(c_ctrl_ord["cm_before_store_cost"].mean())
+        tot_adj = float(c_exp_vol * c_ctrl_pre - city_sc)
+
+        hyp_rows.append({
+            "city": city_name,
+            "actual_orders": int(len(sub_h)),
+            "store_nights": sn_cnt,
+            "store_night_cost": city_sc,
+            "actual_orders_per_store_night": round(len(sub_h) / sn_cnt, 2),
+            "hyp_25_cm_pre_per_order": round(float(sub_h["cm_pre_25"].mean()), 2),
+            "hyp_25_cm_const_vol": round(tot_const, 2),
+            "viable_const_vol": "Yes" if tot_const > 0 else "No",
+            "ctrl_rate_orders_per_store_night": round(c_exp_sn, 2),
+            "ctrl_cm_pre_per_order": round(c_ctrl_pre, 2),
+            "hyp_25_cm_vol_adj": round(tot_adj, 2),
+            "viable_vol_adj": "Yes" if tot_adj > 0 else ("No (borderline)" if tot_adj > -15000 else "No"),
+        })
+    hypothetical_fee_df = pd.DataFrame(hyp_rows)
+
     # --- Automated Python vs SQLite Parity Checks ---
     parity_rows = []
 
@@ -706,6 +798,10 @@ def run_full_analysis(save_outputs: bool = True) -> Dict[str, Any]:
         city_daypart_summary.to_csv(RESULTS_DIR / "city_daypart_summary.csv", index=False)
         customer_segments.to_csv(RESULTS_DIR / "customer_segments.csv", index=False)
         city_norm_map.to_csv(RESULTS_DIR / "city_normalization_map.csv", index=False)
+        daily_city_daypart.to_csv(RESULTS_DIR / "daily_city_daypart.csv", index=False)
+        daily_store_nights.to_csv(RESULTS_DIR / "daily_store_nights.csv", index=False)
+        city_hour_daypart.to_csv(RESULTS_DIR / "city_hour_daypart.csv", index=False)
+        hypothetical_fee_df.to_csv(RESULTS_DIR / "hypothetical_fee_scenario_by_city.csv", index=False)
         parity_df.to_csv(RESULTS_DIR / "sql_python_parity.csv", index=False)
         final_answers.to_csv(RESULTS_DIR / "final_answers_q1_q12.csv", index=False)
         final_answers.to_csv(PROCESSED_DIR / "final_answers_q1_q12.csv", index=False)

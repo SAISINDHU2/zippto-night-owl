@@ -128,14 +128,13 @@ git push -u origin main
 
 ## Streamlit Community Cloud Deployment
 
-> **Note:** Because `.gitignore` excludes large raw/customer-level CSVs (`data/processed/orders_clean.csv` ~62 MB), deploying `dashboard/app.py` to Streamlit Cloud requires either:
-> 1. Uploading `data/processed/orders_clean.csv` and `store_nights_calendar.csv` via **Git LFS** or private object storage (e.g., S3 / GCS / Hugging Face dataset) fetched inside `load_all_data()`, **or**
-> 2. Keeping the repo private if storing `data/processed/` directly.
->
-> Once data is accessible:
-> 1. Go to [share.streamlit.io](https://share.streamlit.io) and connect your GitHub repository.
-> 2. Set **Branch:** `main` and **Main file path:** `dashboard/app.py`.
-> 3. Click **Deploy** — Streamlit Cloud automatically installs `requirements.txt` and applies `.streamlit/config.toml`.
+The dashboard runs directly from the **lightweight, non-PII aggregated CSVs & JSON committed inside `outputs/results/`** (`daily_city_daypart.csv`, `daily_store_nights.csv`, `city_hour_daypart.csv`, `hypothetical_fee_scenario_by_city.csv`, and all Q1–Q12 summary tables). **Zero raw or customer-level CSVs are required or exposed on GitHub or Streamlit Cloud.**
+
+1. Go to [share.streamlit.io](https://share.streamlit.io) and connect `https://github.com/SAISINDHU2/zippto-night-owl`.
+2. Set **Branch:** `main` and **Main file path:** `dashboard/app.py`.
+3. Click **Deploy** — Streamlit Cloud automatically installs `requirements.txt` and applies `.streamlit/config.toml`.
+
+*(To regenerate `outputs/results/` from the raw dataset locally, place the official v1.1 CSVs in `data/` and run `python -m src.analysis`.)*
 
 ---
 
