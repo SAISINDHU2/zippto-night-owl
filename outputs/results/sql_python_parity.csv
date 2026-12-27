@@ -1,0 +1,29 @@
+metric,python_value,sqlite_value,abs_diff,status
+Q1: Cleaned delivered orders,316981.0,316981.0,0.0,PASS
+Q2: Net GMV (Bengaluru),32123771.74,32123771.74,0.0,PASS
+Q2: Net GMV (Mumbai),29164027.49,29164027.49,0.0,PASS
+Q2: Net GMV (Gurugram),17017372.66,17017372.66,0.0,PASS
+Q2: Net GMV (Hyderabad),16815852.52,16815852.52,0.0,PASS
+Q3: Night order share (%),16.890391,16.8904,9e-06,PASS
+Q4: AOV (Night),475.075972,475.08,0.004028,PASS
+Q5: On-time % (Night),80.31217,80.3122,3e-05,PASS
+Q6: CM/order (Night),-21.521775,-21.52,0.001775,PASS
+Q9: Refund rate % (Night),2.718752,2.7188,4.8e-05,PASS
+Q4: AOV (Day),575.300771,575.3,0.000771,PASS
+Q5: On-time % (Day),66.584016,66.584,1.6e-05,PASS
+Q6: CM/order (Day),97.174278,97.17,0.004278,PASS
+Q9: Refund rate % (Day),1.810398,1.8104,2e-06,PASS
+Q7: Night CM/order (Hyderabad),-52.143089,-52.14,0.003089,PASS
+Q7: Night CM/order (Gurugram),-50.654696,-50.65,0.004696,PASS
+Q7: Night CM/order (Mumbai),-9.408401,-9.41,0.001599,PASS
+Q7: Night CM/order (Bengaluru),-1.769188,-1.77,0.000812,PASS
+Q8: Night repeat rate (%),85.715879,85.7159,2.1e-05,PASS
+Q10: Duplicate rows removed,3702.0,3702.0,0.0,PASS
+Q11: Raw UTC rows,102224.0,102224.0,0.0,PASS
+Q12: Orders/user (free_delivery),0.746706,0.746706,0.0,PASS
+Q12: Orders/user (control),0.650129,0.650129,0.0,PASS
+Q12: % Lift vs control,14.854998,14.855,2e-06,PASS
+SENS: CM-22% refund (Night),-24.363325,-24.36,0.003325,PASS
+SENS: CM-100% refund (Night),-34.437914,-34.44,0.002086,PASS
+SENS: CM-22% refund (Day),94.882926,94.88,0.002926,PASS
+SENS: CM-100% refund (Day),86.759044,86.76,0.000956,PASS

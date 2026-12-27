@@ -1,0 +1,121 @@
+{
+  "total_raw_rows": 340249,
+  "unique_order_ids_raw": 336547,
+  "exact_duplicate_rows_all_cols": 1133,
+  "duplicate_order_id_rows_removed": 3702,
+  "cross_system_or_spelling_duplicates": 2569,
+  "duplicates_removed_by_status": {
+    "CANCELLED": 102,
+    "DELIVERED": 3477,
+    "REFUNDED": 123
+  },
+  "utc_rows_by_source_system": 102224,
+  "utc_rows_by_z_suffix": 102224,
+  "utc_share_pct": 30.0439,
+  "raw_status_counts": {
+    "DELIVERED": 321328,
+    "REFUNDED": 10128,
+    "CANCELLED": 8793
+  },
+  "raw_city_variant_count": 13,
+  "raw_city_counts": {
+    "'Bengaluru'": 80300,
+    "'Mumbai'": 72839,
+    "'Gurugram'": 42640,
+    "'Hyderabad'": 42111,
+    "'Bombay'": 15687,
+    "'mumbai'": 15577,
+    "'bengaluru '": 11624,
+    "'Bangalore'": 11578,
+    "'BLR'": 11501,
+    "'Gurgaon'": 9228,
+    "'gurugram'": 9088,
+    "'hyderabad '": 9041,
+    "'Hyd'": 9035
+  },
+  "canonical_cities": [
+    "Bengaluru",
+    "Mumbai",
+    "Gurugram",
+    "Hyderabad"
+  ],
+  "missing_by_col_raw": {
+    "order_id": 0,
+    "customer_id": 0,
+    "store_id": 0,
+    "rider_id": 0,
+    "city": 0,
+    "created_at": 0,
+    "source_system": 0,
+    "status": 0,
+    "gmv": 0,
+    "discount": 0,
+    "delivery_fee": 0,
+    "promo_code": 280899,
+    "promised_minutes": 0,
+    "delivered_minutes": 18921,
+    "is_test": 0
+  },
+  "test_rows_raw": 917,
+  "test_rows_removed_dedup": 900,
+  "refunds_clean_count": 10005,
+  "cancelled_clean_count": 8661,
+  "cleaned_delivered_orders": 316981,
+  "unlinked_refunds": 0,
+  "refund_shift_hours_min": 6.0,
+  "refund_shift_hours_max": 6.0,
+  "refunds_crossing_night_day": 4303,
+  "refunds_crossing_launch": 33,
+  "full_refunds": 66,
+  "partial_refunds": 9939,
+  "missing_customer_fk": 0,
+  "missing_store_fk": 0,
+  "missing_rider_fk": 0,
+  "missing_experiment_fk": 0,
+  "customers_missing_experiment": 0,
+  "store_city_mismatches": 0,
+  "rider_city_mismatches": 0,
+  "pre_launch_night_delivered": 0,
+  "non_night_enabled_night_orders": 0,
+  "delivered_min_ist": "2026-08-03 06:00:31",
+  "delivered_max_ist": "2026-11-22 23:59:33",
+  "launch_ts_ist": "2026-09-28 00:00:00",
+  "num_launch_nights": 56,
+  "num_night_enabled_stores": 16,
+  "total_store_nights": 896,
+  "zero_order_store_nights": 0,
+  "min_orders_per_store_night": 10,
+  "max_orders_per_store_night": 66,
+  "cleaning_funnel": [
+    {
+      "step": "1. Raw rows (orders.csv)",
+      "rows": 340249,
+      "delta": 0
+    },
+    {
+      "step": "2. Deduplicate by order_id",
+      "rows": 336547,
+      "delta": -3702
+    },
+    {
+      "step": "3. Remove test orders (is_test=True)",
+      "rows": 335647,
+      "delta": -900
+    },
+    {
+      "step": "4. Separate REFUNDED rows (linked by order_id)",
+      "rows": 325642,
+      "delta": -10005
+    },
+    {
+      "step": "5. Exclude CANCELLED rows",
+      "rows": 316981,
+      "delta": -8661
+    },
+    {
+      "step": "6. Final cleaned DELIVERED orders",
+      "rows": 316981,
+      "delta": 0
+    }
+  ]
+}

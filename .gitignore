@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Secrets & environment
+.env
+*.pem
+*.key
+
+# Large generated / raw data artifacts (protect privacy & repo size)
+data/*.csv
+data/processed/*.csv
+data/processed/*.db
+outputs/cleaned_data/*.csv
+
+# Keep summary metadata, SQL, reports, charts, and code tracked
+!data/processed/final_answers_q1_q12.csv
+!outputs/results/*
+!outputs/charts/*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Additional security
+.streamlit/secrets.toml
+.vscode/
+*.duckdb
+*.db
+.env.*

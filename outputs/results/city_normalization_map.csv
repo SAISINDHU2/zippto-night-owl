@@ -1,0 +1,14 @@
+raw_spelling,raw_rows,canonical_city,had_whitespace,was_non_canonical
+Bengaluru,80300,Bengaluru,0,0
+bengaluru ,11624,Bengaluru,1,1
+Bangalore,11578,Bengaluru,0,1
+BLR,11501,Bengaluru,0,1
+Gurugram,42640,Gurugram,0,0
+Gurgaon,9228,Gurugram,0,1
+gurugram,9088,Gurugram,0,1
+Hyderabad,42111,Hyderabad,0,0
+hyderabad ,9041,Hyderabad,1,1
+Hyd,9035,Hyderabad,0,1
+Mumbai,72839,Mumbai,0,0
+Bombay,15687,Mumbai,0,1
+mumbai,15577,Mumbai,0,1
